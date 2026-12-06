@@ -27,6 +27,10 @@ pub struct ProxyEnrollRequest {
     pub version: String,
     #[serde(default)]
     pub attestation: serde_json::Value,
+    /// Agent-facing base URL of this proxy (`PUBLIC_URL`), used by the Hecate UI to
+    /// build enrollment commands and QR codes. Omitted by older proxies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -86,6 +90,9 @@ pub struct ProxyHeartbeatRequest {
     /// Currently limited client IPs (count > limit), reported by Propylaea.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rate_limits: Vec<ProxyRateLimitEntry>,
+    /// Agent-facing base URL (`PUBLIC_URL`); `None` clears a previously reported URL.
+    #[serde(default)]
+    pub public_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -141,4 +148,102 @@ pub mod paths {
     pub const ENROLL: &str = "/api/v1/proxy/enroll";
     pub const SYNC: &str = "/api/v1/proxy/sync";
     pub const HEARTBEAT: &str = "/api/v1/proxy/heartbeat";
+}
+
+/// Maximum length of an agent-facing public URL.
+pub const MAX_PUBLIC_URL_LEN: usize = 255;
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum PublicUrlError {
+    #[error("public URL is too long (max {MAX_PUBLIC_URL_LEN} characters)")]
+    TooLong,
+    #[error("public URL is not a valid URL: {0}")]
+    Invalid(String),
+    #[error("public URL must use https")]
+    NotHttps,
+    #[error("public URL must not contain credentials, a query or a fragment")]
+    ExtraParts,
+}
+
+/// Validate and normalize the agent-facing base URL of a proxy or server.
+///
+/// Agents send their requests to this URL, so it must be `https` with a host,
+/// without credentials, query or fragment. A path prefix is allowed (reverse
+/// proxies); the trailing slash is removed.
+pub fn normalize_public_url(raw: &str) -> Result<String, PublicUrlError> {
+    let trimmed = raw.trim();
+    if trimmed.len() > MAX_PUBLIC_URL_LEN {
+        return Err(PublicUrlError::TooLong);
+    }
+    let parsed =
+        url::Url::parse(trimmed).map_err(|error| PublicUrlError::Invalid(error.to_string()))?;
+    if parsed.scheme() != "https" {
+        return Err(PublicUrlError::NotHttps);
+    }
+    if parsed.host_str().is_none_or(str::is_empty) {
+        return Err(PublicUrlError::Invalid("missing host".into()));
+    }
+    if !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return Err(PublicUrlError::ExtraParts);
+    }
+    Ok(parsed.as_str().trim_end_matches('/').to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_https_urls() {
+        assert_eq!(
+            normalize_public_url(" https://Proxy.Example:8443/ ").unwrap(),
+            "https://proxy.example:8443"
+        );
+        assert_eq!(
+            normalize_public_url("https://edge.example/hecate/").unwrap(),
+            "https://edge.example/hecate"
+        );
+    }
+
+    #[test]
+    fn rejects_unsafe_urls() {
+        assert_eq!(
+            normalize_public_url("http://proxy.example").unwrap_err(),
+            PublicUrlError::NotHttps
+        );
+        assert_eq!(
+            normalize_public_url("https://user:pw@proxy.example").unwrap_err(),
+            PublicUrlError::ExtraParts
+        );
+        assert_eq!(
+            normalize_public_url("https://proxy.example/?a=1").unwrap_err(),
+            PublicUrlError::ExtraParts
+        );
+        assert!(matches!(
+            normalize_public_url("not a url").unwrap_err(),
+            PublicUrlError::Invalid(_)
+        ));
+        let long = format!("https://{}.example", "a".repeat(300));
+        assert_eq!(normalize_public_url(&long).unwrap_err(), PublicUrlError::TooLong);
+    }
+
+    #[test]
+    fn heartbeat_public_url_is_optional_on_the_wire() {
+        let legacy: ProxyHeartbeatRequest = serde_json::from_value(serde_json::json!({
+            "version": "1.0.0", "uptime_secs": 1, "hostname": "edge"
+        }))
+        .unwrap();
+        assert_eq!(legacy.public_url, None);
+
+        let enroll: ProxyEnrollRequest = serde_json::from_value(serde_json::json!({
+            "enrollment_token": "t", "public_key": "k", "hostname": "edge", "version": "1",
+            "public_url": "https://edge.example"
+        }))
+        .unwrap();
+        assert_eq!(enroll.public_url.as_deref(), Some("https://edge.example"));
+    }
 }

@@ -106,9 +106,11 @@ async fn enroll(
         );
     }
 
+    let public_url = enrollment::normalized_proxy_public_url(body.public_url.as_deref())?;
     sqlx::query(
-        "INSERT INTO proxies (id, hostname, credential_pubkey, state, version, attestation_json)
-         VALUES ($1, $2, $3, $4::proxy_state, $5, $6)",
+        "INSERT INTO proxies
+            (id, hostname, credential_pubkey, state, version, attestation_json, public_url)
+         VALUES ($1, $2, $3, $4::proxy_state, $5, $6, $7)",
     )
     .bind(proxy_id)
     .bind(body.hostname.trim())
@@ -116,6 +118,7 @@ async fn enroll(
     .bind(db_state)
     .bind(body.version.trim())
     .bind(&attestation)
+    .bind(public_url)
     .execute(&mut *tx)
     .await?;
 
@@ -194,7 +197,8 @@ async fn reenroll_proxy(
             credential_pubkey_previous = NULL,
             credential_pubkey_previous_expires_at = NULL,
             version = $4,
-            attestation_json = $5
+            attestation_json = $5,
+            public_url = $6
          WHERE id = $1",
     )
     .bind(proxy_id)
@@ -202,6 +206,7 @@ async fn reenroll_proxy(
     .bind(body.public_key.trim())
     .bind(body.version.trim())
     .bind(&attestation)
+    .bind(enrollment::normalized_proxy_public_url(body.public_url.as_deref())?)
     .execute(&mut **tx)
     .await?;
 
@@ -351,16 +356,28 @@ async fn heartbeat(
     let payload: ProxyHeartbeatRequest =
         serde_json::from_slice(&body).map_err(|_| ApiError::BadRequest("invalid json".into()))?;
 
+    // A missing URL clears the reported value; an invalid one keeps the previous value.
+    let (public_url, public_url_valid) =
+        match enrollment::normalized_proxy_public_url(payload.public_url.as_deref()) {
+            Ok(url) => (url, true),
+            Err(error) => {
+                tracing::warn!(proxy_id = %auth.proxy_id, %error, "ignoring invalid proxy public_url");
+                (None, false)
+            }
+        };
     sqlx::query(
         "UPDATE proxies
          SET last_seen_at = now(),
              version = $2,
-             hostname = CASE WHEN $3 = '' THEN hostname ELSE $3 END
+             hostname = CASE WHEN $3 = '' THEN hostname ELSE $3 END,
+             public_url = CASE WHEN $5 THEN $4 ELSE public_url END
          WHERE id = $1",
     )
     .bind(auth.proxy_id)
     .bind(payload.version.trim())
     .bind(payload.hostname.trim())
+    .bind(public_url)
+    .bind(public_url_valid)
     .execute(&state.pool)
     .await?;
 

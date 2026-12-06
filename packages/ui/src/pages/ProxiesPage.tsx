@@ -101,7 +101,18 @@ export function ProxiesPage() {
               <code>{proxy.id}</code>
             </dd>
           </div>
+          <div>
+            <dt>Agent URL</dt>
+            <dd>{proxy.agent_url ? <code>{proxy.agent_url}</code> : "—"}</dd>
+          </div>
+          <div>
+            <dt>Reported URL (PUBLIC_URL)</dt>
+            <dd>{proxy.public_url ? <code>{proxy.public_url}</code> : "—"}</dd>
+          </div>
         </dl>
+        {isAdmin ? (
+          <ProxyPublicUrlEditor proxyId={proxy.id} currentOverride={proxy.public_url_override ?? ""} />
+        ) : null}
         <ProxyRateLimitsPanel proxyId={proxy.id} isAdmin={Boolean(isAdmin)} />
         {isAdmin && proxy.state === "pending_approval" ? (
           <div className="actions">
@@ -175,12 +186,13 @@ export function ProxiesPage() {
             <th>State</th>
             <th>Version</th>
             <th>Last seen</th>
+            <th>Agent URL</th>
           </tr>
         </thead>
         <tbody>
           {proxies.length === 0 ? (
             <tr>
-              <td colSpan={4} className="muted">
+              <td colSpan={5} className="muted">
                 No proxies enrolled yet.
               </td>
             </tr>
@@ -193,12 +205,79 @@ export function ProxiesPage() {
                 <td>{proxy.state}</td>
                 <td>{proxy.version ?? "—"}</td>
                 <td>{proxy.last_seen_at ?? "—"}</td>
+                <td>{proxy.agent_url ? <code>{proxy.agent_url}</code> : "—"}</td>
               </tr>
             ))
           )}
         </tbody>
       </table>
       {isAdmin ? <ProxyEnrollmentPanel /> : null}
+    </section>
+  );
+}
+
+/** Administrator override of the agent-facing URL used for enrollment commands and QR codes. */
+function ProxyPublicUrlEditor({
+  proxyId,
+  currentOverride,
+}: {
+  proxyId: string;
+  currentOverride: string;
+}) {
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const [value, setValue] = useState(currentOverride);
+
+  const mutation = useMutation({
+    mutationFn: (override: string | null) => apiClient.updateProxyPublicUrl(proxyId, override),
+    onSuccess: async (_data, override) => {
+      toast.success(override ? "Agent URL override saved." : "Agent URL override cleared.");
+      await queryClient.invalidateQueries({ queryKey: ["proxy", proxyId] });
+      await queryClient.invalidateQueries({ queryKey: ["proxies"] });
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : "Failed to update agent URL.");
+    },
+  });
+
+  return (
+    <section className="card stack" style={{ marginTop: "1.5rem" }}>
+      <h2>Agent URL override</h2>
+      <p className="muted">
+        Agents enroll and pull through this https URL. Leave empty to use the URL reported by the
+        proxy (<code>PUBLIC_URL</code>).
+      </p>
+      <form
+        className="actions"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const trimmed = value.trim();
+          mutation.mutate(trimmed === "" ? null : trimmed);
+        }}
+      >
+        <input
+          type="url"
+          placeholder="https://edge.example:18443"
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          aria-label="Agent URL override"
+        />
+        <button type="submit" disabled={mutation.isPending}>
+          Save
+        </button>
+        {currentOverride ? (
+          <button
+            type="button"
+            disabled={mutation.isPending}
+            onClick={() => {
+              setValue("");
+              mutation.mutate(null);
+            }}
+          >
+            Clear override
+          </button>
+        ) : null}
+      </form>
     </section>
   );
 }
