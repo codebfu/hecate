@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.3.0 — 2026-12-06
+
+### Added
+
+- Android lampad support: `apk` installer type, `android` feature resolved as the agent component of `os:android` machines, reserved `android:*` tag namespace, path policy on `android.app.install`, and an enrollment QR code (`hecate-lampad://enroll`) in Machines → Enrollment.
+- Enrollment endpoint selector: enrollment commands and the QR code can target the Hecate server or an active Propylaea proxy. Proxies report their agent-facing URL (`PUBLIC_URL`) at enrollment and in heartbeats; administrators can override it in Proxies (`PATCH /api/v1/admin/proxies/{id}/public-url`).
 
 ## 1.2.2 — 2026-11-08
 
