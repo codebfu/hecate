@@ -73,7 +73,18 @@ pub fn validate_proxy_enroll_body(body: &ProxyEnrollRequest) -> ApiResult<()> {
     if body.version.trim().is_empty() {
         return Err(ApiError::BadRequest("version is required".into()));
     }
+    normalized_proxy_public_url(body.public_url.as_deref())?;
     Ok(())
+}
+
+/// Normalized agent-facing proxy URL (`None` when absent or blank).
+pub fn normalized_proxy_public_url(raw: Option<&str>) -> ApiResult<Option<String>> {
+    match raw.map(str::trim).filter(|value| !value.is_empty()) {
+        None => Ok(None),
+        Some(value) => hecate_protocol::proxy::normalize_public_url(value)
+            .map(Some)
+            .map_err(|error| ApiError::BadRequest(error.to_string())),
+    }
 }
 
 /// When a token is bound to an entity, an optional client id must match exactly.
@@ -106,9 +117,45 @@ pub fn public_key_fingerprint(public_key_b64: &str) -> String {
     sha256_hex(public_key_b64.trim().as_bytes())[..16].to_string()
 }
 
+/// Agent-facing URL of a proxy: the administrator override wins over the reported URL.
+pub fn effective_proxy_agent_url<'a>(
+    public_url: Option<&'a str>,
+    public_url_override: Option<&'a str>,
+) -> Option<&'a str> {
+    public_url_override
+        .filter(|url| !url.is_empty())
+        .or(public_url.filter(|url| !url.is_empty()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn proxy_public_url_is_optional_and_normalized() {
+        assert_eq!(normalized_proxy_public_url(None).unwrap(), None);
+        assert_eq!(normalized_proxy_public_url(Some("  ")).unwrap(), None);
+        assert_eq!(
+            normalized_proxy_public_url(Some("https://Edge.example:8443/")).unwrap(),
+            Some("https://edge.example:8443".to_string())
+        );
+        assert!(matches!(
+            normalized_proxy_public_url(Some("http://edge.example")),
+            Err(ApiError::BadRequest(_))
+        ));
+    }
+
+    #[test]
+    fn proxy_agent_url_prefers_override() {
+        assert_eq!(effective_proxy_agent_url(None, None), None);
+        assert_eq!(effective_proxy_agent_url(Some("https://a"), None), Some("https://a"));
+        assert_eq!(
+            effective_proxy_agent_url(Some("https://a"), Some("https://b")),
+            Some("https://b")
+        );
+        assert_eq!(effective_proxy_agent_url(Some("https://a"), Some("")), Some("https://a"));
+        assert_eq!(effective_proxy_agent_url(None, Some("https://b")), Some("https://b"));
+    }
 
     #[test]
     fn agent_token_format() {

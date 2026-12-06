@@ -179,6 +179,10 @@ pub fn router() -> Router<AppState> {
             patch(update_proxy_state),
         )
         .route(
+            "/api/v1/admin/proxies/{id}/public-url",
+            patch(update_proxy_public_url),
+        )
+        .route(
             "/api/v1/admin/proxies/{id}/rate-limits",
             get(list_proxy_rate_limits),
         )
@@ -1721,6 +1725,45 @@ async fn backup_restore(
     Ok(Json(serde_json::json!({ "ok": true, "sections_restored": restored })))
 }
 
+/// Columns shared by the proxy list and detail queries.
+const PROXY_COLUMNS: &str = "id, hostname, state::text, version, enrolled_at, last_seen_at, \
+                             revoked_at, public_url, public_url_override";
+
+type ProxyRow = (
+    Uuid,
+    String,
+    String,
+    Option<String>,
+    chrono::DateTime<Utc>,
+    Option<chrono::DateTime<Utc>>,
+    Option<chrono::DateTime<Utc>>,
+    Option<String>,
+    Option<String>,
+);
+
+fn proxy_row_json(row: ProxyRow, attestation: Option<serde_json::Value>) -> serde_json::Value {
+    let (id, hostname, st, version, enrolled_at, last_seen_at, revoked_at, public_url, url_override) =
+        row;
+    let mut value = proxy_json(
+        id,
+        &hostname,
+        &st,
+        version.as_deref(),
+        enrolled_at,
+        last_seen_at,
+        revoked_at,
+        attestation,
+    );
+    value["public_url"] = serde_json::json!(public_url);
+    value["public_url_override"] = serde_json::json!(url_override);
+    value["agent_url"] =
+        serde_json::json!(crate::enrollment::effective_proxy_agent_url(
+            public_url.as_deref(),
+            url_override.as_deref(),
+        ));
+    value
+}
+
 fn proxy_json(
     id: Uuid,
     hostname: &str,
@@ -1751,36 +1794,15 @@ async fn list_proxies(
     jar: CookieJar,
 ) -> ApiResult<Json<Vec<serde_json::Value>>> {
     admin_auth::require_operator(&state, &jar).await?;
-    let rows: Vec<(
-        Uuid,
-        String,
-        String,
-        Option<String>,
-        chrono::DateTime<Utc>,
-        Option<chrono::DateTime<Utc>>,
-        Option<chrono::DateTime<Utc>>,
-    )> = sqlx::query_as(
-        "SELECT id, hostname, state::text, version, enrolled_at, last_seen_at, revoked_at
-         FROM proxies
-         ORDER BY enrolled_at DESC",
-    )
+    let rows: Vec<ProxyRow> = sqlx::query_as(&format!(
+        "SELECT {PROXY_COLUMNS} FROM proxies ORDER BY enrolled_at DESC"
+    ))
     .fetch_all(&state.pool)
     .await?;
 
     Ok(Json(
         rows.into_iter()
-            .map(|(id, hostname, st, version, enrolled_at, last_seen_at, revoked_at)| {
-                proxy_json(
-                    id,
-                    &hostname,
-                    &st,
-                    version.as_deref(),
-                    enrolled_at,
-                    last_seen_at,
-                    revoked_at,
-                    None,
-                )
-            })
+            .map(|row| proxy_row_json(row, None))
             .collect(),
     ))
 }
@@ -1791,39 +1813,58 @@ async fn get_proxy(
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<serde_json::Value>> {
     admin_auth::require_operator(&state, &jar).await?;
-    let row: Option<(
-        Uuid,
-        String,
-        String,
-        Option<String>,
-        chrono::DateTime<Utc>,
-        Option<chrono::DateTime<Utc>>,
-        Option<chrono::DateTime<Utc>>,
-        serde_json::Value,
-    )> = sqlx::query_as(
-        "SELECT id, hostname, state::text, version, enrolled_at, last_seen_at, revoked_at, attestation_json
-         FROM proxies WHERE id = $1",
-    )
+    let row: Option<ProxyRow> = sqlx::query_as(&format!(
+        "SELECT {PROXY_COLUMNS} FROM proxies WHERE id = $1"
+    ))
     .bind(id)
     .fetch_optional(&state.pool)
     .await?;
-
-    let Some((id, hostname, st, version, enrolled_at, last_seen_at, revoked_at, attestation)) =
-        row
-    else {
+    let Some(row) = row else {
         return Err(ApiError::NotFound);
     };
+    let attestation: serde_json::Value =
+        sqlx::query_scalar("SELECT attestation_json FROM proxies WHERE id = $1")
+            .bind(id)
+            .fetch_one(&state.pool)
+            .await?;
 
-    Ok(Json(proxy_json(
-        id,
-        &hostname,
-        &st,
-        version.as_deref(),
-        enrolled_at,
-        last_seen_at,
-        revoked_at,
-        Some(attestation),
-    )))
+    Ok(Json(proxy_row_json(row, Some(attestation))))
+}
+
+#[derive(Deserialize)]
+struct UpdateProxyPublicUrlBody {
+    /// Administrator override for the agent-facing URL; `null`/empty clears it.
+    public_url_override: Option<String>,
+}
+
+async fn update_proxy_public_url(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(body): Json<UpdateProxyPublicUrlBody>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let admin = admin_auth::require_admin(&state, &jar, &headers).await?;
+    let url_override =
+        crate::enrollment::normalized_proxy_public_url(body.public_url_override.as_deref())?;
+    let updated = sqlx::query("UPDATE proxies SET public_url_override = $2 WHERE id = $1")
+        .bind(id)
+        .bind(&url_override)
+        .execute(&state.pool)
+        .await?;
+    if updated.rows_affected() == 0 {
+        return Err(ApiError::NotFound);
+    }
+    append_audit(
+        &state.pool,
+        &admin.session.login,
+        "proxy.public_url.update",
+        &id.to_string(),
+        "",
+        &serde_json::json!({ "proxy_id": id, "public_url_override": url_override }),
+    )
+    .await?;
+    Ok(Json(serde_json::json!({ "ok": true, "public_url_override": url_override })))
 }
 
 async fn update_proxy_state(

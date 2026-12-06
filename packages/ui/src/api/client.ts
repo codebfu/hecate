@@ -525,6 +525,12 @@ export interface ProxySummary {
   last_seen_at?: string | null;
   revoked_at?: string | null;
   attestation?: unknown;
+  /** Agent-facing URL reported by the proxy (PUBLIC_URL). */
+  public_url?: string | null;
+  /** Administrator override of the agent-facing URL. */
+  public_url_override?: string | null;
+  /** Effective agent-facing URL (override, else reported). */
+  agent_url?: string | null;
 }
 
 export type ProxyRateLimitClass = "enroll" | "allowed" | "unrecognized";
@@ -873,6 +879,12 @@ export class ApiClient {
 
   async updateProxyState(id: string, action: "approve" | "revoke"): Promise<void> {
     await this.request("PATCH", `/admin/proxies/${id}/state`, { action });
+  }
+
+  async updateProxyPublicUrl(id: string, publicUrlOverride: string | null): Promise<void> {
+    await this.request("PATCH", `/admin/proxies/${id}/public-url`, {
+      public_url_override: publicUrlOverride,
+    });
   }
 
   async deleteProxy(id: string): Promise<void> {

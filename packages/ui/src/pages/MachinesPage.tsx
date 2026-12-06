@@ -15,6 +15,12 @@ import {
   InstallHelperControl,
 } from "../components/InstallHelperControl.js";
 import { ReenrollmentPanel } from "../components/ReenrollmentPanel.js";
+import { EnrollmentQrCode } from "../components/EnrollmentQrCode.js";
+import {
+  enrollmentEndpoints,
+  SERVER_ENDPOINT_ID,
+  selectedEndpointUrl,
+} from "../utils/enrollmentEndpoints.js";
 import { useSession } from "../hooks/useSession.js";
 
 function formatAgentVersion(machine: MachineSummary, isAdmin: boolean): string {
@@ -528,7 +534,11 @@ function helperInstallDisabledReason(machine: MachineSummary): string | undefine
 
 function formatReleaseLabel(release: { os: string; arch: string; component: string; version: string }): string {
   const component =
-    release.component === "agent" ? "agent" : helperComponentLabel(release.component);
+    release.component === "agent"
+      ? "agent"
+      : release.component === "android"
+        ? "agent (APK)"
+        : helperComponentLabel(release.component);
   return `${release.os}/${release.arch} ${component} v${release.version}`;
 }
 
@@ -536,7 +546,15 @@ function EnrollmentTokensPanel() {
   const toast = useToast();
   const [token, setToken] = useState<string | null>(null);
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
-  const serverUrl = agentServerUrl();
+  const [endpointId, setEndpointId] = useState(SERVER_ENDPOINT_ID);
+
+  const proxiesQuery = useQuery({
+    queryKey: ["proxies"],
+    queryFn: () => apiClient.listProxies(),
+  });
+  const endpoints = enrollmentEndpoints(agentServerUrl(), proxiesQuery.data ?? []);
+  // Agents enroll (and keep pulling) through the selected server or proxy URL.
+  const serverUrl = selectedEndpointUrl(endpoints, endpointId);
 
   const latestReleasesQuery = useQuery({
     queryKey: ["agent-releases-latest"],
@@ -596,6 +614,24 @@ function EnrollmentTokensPanel() {
       ) : null}
 
       <h3>Enrollment tokens</h3>
+      <label className="stack">
+        <span>Agents connect through</span>
+        <select
+          value={endpointId}
+          onChange={(event) => setEndpointId(event.target.value)}
+          aria-label="Enrollment endpoint"
+        >
+          {endpoints.map((endpoint) => (
+            <option key={endpoint.id} value={endpoint.id} disabled={!endpoint.url}>
+              {endpoint.label}
+              {endpoint.disabledReason ? ` (${endpoint.disabledReason})` : ""}
+            </option>
+          ))}
+        </select>
+      </label>
+      {proxiesQuery.isError ? (
+        <p className="muted">Proxies could not be loaded; only the Hecate server is offered.</p>
+      ) : null}
       <button type="button" onClick={() => createMutation.mutate()} disabled={createMutation.isPending}>
         Create enrollment token
       </button>
@@ -620,6 +656,12 @@ function EnrollmentTokensPanel() {
               <code className="enrollment-command">{enrollCommand(target.os, serverUrl, token)}</code>
             </p>
           ))}
+          <h3>Android</h3>
+          <p className="muted">
+            Install the Android lampad APK, then scan this code from the app (requires an https
+            server URL):
+          </p>
+          <EnrollmentQrCode serverUrl={serverUrl} token={token} />
         </>
       ) : null}
     </section>

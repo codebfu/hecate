@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 const TAG_PATTERN = /^[a-z][a-z0-9_-]*:[a-z][a-z0-9_.-]*$/;
-const RESERVED_NAMESPACES = new Set(["os", "arch", "distro", "virt", "init"]);
+const RESERVED_NAMESPACES = new Set(["os", "arch", "distro", "virt", "init", "android"]);
 
 export function validateCustomTagInput(raw: string): string | null {
   const tag = raw.trim();

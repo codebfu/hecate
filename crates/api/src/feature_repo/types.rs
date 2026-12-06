@@ -208,6 +208,8 @@ pub fn infer_installer_type_from_filename(filename: &str) -> &'static str {
         "msi"
     } else if lower.ends_with(".pkg") {
         "pkg"
+    } else if lower.ends_with(".apk") {
+        "apk"
     } else {
         "raw"
     }
