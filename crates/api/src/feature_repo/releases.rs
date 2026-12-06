@@ -9,7 +9,20 @@ use sqlx::PgPool;
 
 use crate::error::{ApiError, ApiResult};
 
-const FEATURE_COMPONENTS: &[&str] = &["agent", "desktop", "proxmox"];
+const FEATURE_COMPONENTS: &[&str] = &["agent", "desktop", "proxmox", ANDROID_AGENT_FEATURE];
+
+/// Feature id of the Android lampad (APK). It ships on its own release line, so
+/// the `agent` component of `os=android` machines resolves to this feature.
+pub const ANDROID_AGENT_FEATURE: &str = "android";
+
+/// Feature that provides `component` for machines running `os`.
+pub fn feature_for_component<'a>(component: &'a str, os: &str) -> &'a str {
+    if component == "agent" && os.eq_ignore_ascii_case("android") {
+        ANDROID_AGENT_FEATURE
+    } else {
+        component
+    }
+}
 
 const RPM_DISTROS: &[&str] = &[
     "fedora",
@@ -97,7 +110,7 @@ pub fn resolve_installer_type(
 ) -> String {
     if let Some(value) = preferred.map(str::trim).filter(|v| !v.is_empty()) {
         let lower = value.to_ascii_lowercase();
-        if matches!(lower.as_str(), "deb" | "rpm" | "msi" | "pkg" | "raw") {
+        if matches!(lower.as_str(), "deb" | "rpm" | "msi" | "pkg" | "apk" | "raw") {
             return lower;
         }
     }
@@ -105,6 +118,7 @@ pub fn resolve_installer_type(
     match os_norm.as_str() {
         "windows" => "msi".into(),
         "macos" | "darwin" => "pkg".into(),
+        "android" => "apk".into(),
         "linux" => linux_installer_from_tags(tags).unwrap_or("deb").into(),
         _ => "raw".into(),
     }
@@ -134,6 +148,7 @@ pub async fn get_pinned_release(
     arch: &str,
     installer_type: &str,
 ) -> ApiResult<Option<PinnedRelease>> {
+    let feature_id = feature_for_component(feature_id, os);
     if !FEATURE_COMPONENTS.contains(&feature_id) {
         return Ok(None);
     }
@@ -373,5 +388,16 @@ mod tests {
         assert_eq!(resolve_installer_type("windows", None, &[]), "msi");
         assert_eq!(resolve_installer_type("macos", None, &[]), "pkg");
         assert_eq!(resolve_installer_type("linux", None, &[]), "deb");
+    }
+
+    #[test]
+    fn android_resolves_apk_and_android_feature() {
+        assert_eq!(resolve_installer_type("android", None, &[]), "apk");
+        assert_eq!(resolve_installer_type("linux", Some("apk"), &[]), "apk");
+        assert_eq!(feature_for_component("agent", "android"), ANDROID_AGENT_FEATURE);
+        assert_eq!(feature_for_component("agent", "Android"), ANDROID_AGENT_FEATURE);
+        assert_eq!(feature_for_component("agent", "linux"), "agent");
+        assert_eq!(feature_for_component("desktop", "android"), "desktop");
+        assert!(FEATURE_COMPONENTS.contains(&ANDROID_AGENT_FEATURE));
     }
 }

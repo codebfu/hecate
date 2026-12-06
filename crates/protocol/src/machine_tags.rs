@@ -19,6 +19,7 @@ pub const RESERVED_AGENT_NAMESPACES: &[&str] = &[
     "display",
     "proxmox",
     "hypervisor",
+    "android",
 ];
 
 #[derive(Debug, Error, PartialEq, Eq)]

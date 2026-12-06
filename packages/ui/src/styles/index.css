@@ -274,6 +274,19 @@ select {
   word-break: break-all;
 }
 
+.enrollment-qr {
+  display: grid;
+  justify-items: start;
+  gap: 0.35rem;
+  margin: 0.5rem 0 0;
+}
+
+.enrollment-qr img {
+  background: #fff;
+  border-radius: 6px;
+  padding: 4px;
+}
+
 .data-table {
   width: 100%;
   border-collapse: collapse;

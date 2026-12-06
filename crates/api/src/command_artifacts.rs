@@ -45,6 +45,8 @@ pub fn command_requires_operator_approval(command_name: &str) -> bool {
             | "desktop.window.list"
             | "desktop.window.wait"
             | "proxmox.info"
+            | "android.status"
+            | "android.app.list"
             | "proxmox.vm.list"
             | "system.info"
     )
@@ -525,6 +527,10 @@ mod tests {
         assert!(!command_requires_operator_approval("desktop.info"));
         assert!(!command_requires_operator_approval("desktop.window.list"));
         assert!(!command_requires_operator_approval("desktop.window.wait"));
+        assert!(!command_requires_operator_approval("android.status"));
+        assert!(!command_requires_operator_approval("android.app.list"));
+        assert!(command_requires_operator_approval("android.ui.dump"));
+        assert!(command_requires_operator_approval("android.app.install"));
         assert!(command_requires_operator_approval("proxmox.console.open"));
         assert!(command_requires_operator_approval("proxmox.console.frame"));
         assert!(command_requires_operator_approval("proxmox.console.input"));

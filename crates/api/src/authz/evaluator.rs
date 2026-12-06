@@ -280,6 +280,9 @@ async fn validate_command_params(
         permissions::validate_desktop_params(command_name, params, rules)?;
     } else if command_name.starts_with("proxmox.") {
         permissions::validate_proxmox_params(command_name, params)?;
+    } else if command_name == "android.app.install" {
+        // The APK path is a device file: same path allowlist as file.* commands.
+        permissions::validate_path_params(params, rules)?;
     } else if command_name == "helper.install" {
         crate::helper_install::parse_helper_component(params)?;
     }

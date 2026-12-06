@@ -46,6 +46,12 @@ For desktop.* (computer-use):
 - See hecate://skill/desktop-commands for screenshot, input, clipboard, windows, app.launch, desktop.shell.run, multi-monitor, and session workflows.
 - desktop.screenshot / desktop.session.frame / clipboard image: download via download_command_artifact.
 
+For Android machines (os:android, Hecate Lampad APK):
+- desktop.* works without a helper: the app's accessibility service captures the screen and injects touch (click = tap, right click = long-press, drag = swipe, scroll = swipe). gui:ready requires that service to be enabled on the device.
+- android.* adds: android.status, android.key (back/home/recents/notifications/...), android.screen.wake, android.ui.dump (accessibility tree with texts/ids/bounds — prefer it over screenshots to locate elements), android.ui.click (by text/resource_id/content_desc), android.app.list/install/uninstall/stop, android.intent.start.
+- shell.run runs as the app user; elevated=true and android.app.stop/system.reboot need the android:root or android:shizuku tag (or android:device-owner for reboot and silent installs).
+- desktop.clipboard.get is usually denied by Android in the background.
+
 For helper.install:
 - Requires an enrolled, active agent. Installs one missing helper package (desktop or proxmox) that is already synced for the machine OS/arch.
 - Params: { "component": "desktop" | "proxmox" }. Check get_machine.installable_helpers first.
