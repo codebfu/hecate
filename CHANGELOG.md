@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.1 — 2026-12-07
+
+### Fixed
+
+- Enrollment QR code was blank: it was rendered as a `data:` image, which the server CSP (`default-src 'self'`) blocks. It is now drawn as inline SVG.
+
 ## 1.3.0 — 2026-12-06
 
 ### Added
