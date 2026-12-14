@@ -64,6 +64,7 @@ struct CreateOperatorBody {
 struct CreateAiIdentityBody {
     name: String,
     description: Option<String>,
+    tool_exposure: Option<String>,
 }
 
 #[derive(Deserialize, serde::Serialize)]
@@ -71,6 +72,13 @@ struct UpdateAiIdentityBody {
     name: Option<String>,
     description: Option<String>,
     active: Option<bool>,
+    /// `"full"` (every MCP tool listed) or `"core"` (lazy tool search).
+    tool_exposure: Option<String>,
+}
+
+fn parse_tool_exposure(raw: &str) -> ApiResult<hecate_protocol::permissions::ToolExposure> {
+    hecate_protocol::permissions::ToolExposure::parse(raw)
+        .ok_or_else(|| ApiError::BadRequest("tool_exposure must be \"full\" or \"core\"".into()))
 }
 
 #[derive(Deserialize)]
@@ -1151,7 +1159,7 @@ async fn list_ai_identities(
     admin_auth::require_operator(&state, &jar).await?;
     let rows: Vec<serde_json::Value> = sqlx::query_scalar(
         "SELECT row_to_json(t) FROM (
-            SELECT i.id, i.name, i.description, i.active, i.created_at,
+            SELECT i.id, i.name, i.description, i.active, i.tool_exposure, i.created_at,
                    COALESCE(c.violation_count, 0) AS content_policy_violation_count,
                    c.locked_until AS content_policy_locked_until,
                    (c.locked_until IS NOT NULL AND c.locked_until > now()) AS content_policy_locked
@@ -1233,15 +1241,20 @@ async fn create_ai_identity(
     if name.is_empty() {
         return Err(ApiError::BadRequest("name required".into()));
     }
+    let tool_exposure = match body.tool_exposure.as_deref() {
+        Some(raw) => parse_tool_exposure(raw)?,
+        None => hecate_protocol::permissions::ToolExposure::Full,
+    };
     ensure_ai_identity_name_available(&state.pool, name, None).await?;
     let id = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO ai_identities (id, name, description, active)
-         VALUES ($1, $2, $3, true)",
+        "INSERT INTO ai_identities (id, name, description, active, tool_exposure)
+         VALUES ($1, $2, $3, true, $4)",
     )
     .bind(id)
     .bind(name)
     .bind(body.description.unwrap_or_default())
+    .bind(tool_exposure.as_str())
     .execute(&state.pool)
     .await?;
     store::ensure_bootstrap_assignment(&state.pool, id).await?;
@@ -1251,7 +1264,7 @@ async fn create_ai_identity(
         "ai_identity.create",
         &id.to_string(),
         "",
-        &serde_json::json!({ "name": body.name }),
+        &serde_json::json!({ "name": body.name, "tool_exposure": tool_exposure.as_str() }),
     )
     .await?;
     Ok(Json(serde_json::json!({ "id": id })))
@@ -1273,6 +1286,10 @@ async fn update_ai_identity(
     .await?;
     if !exists {
         return Err(ApiError::NotFound);
+    }
+    // Validate before applying any field so a bad value never yields a partial update.
+    if let Some(raw) = &body.tool_exposure {
+        parse_tool_exposure(raw)?;
     }
     if let Some(name) = &body.name {
         let name = name.trim();
@@ -1299,6 +1316,16 @@ async fn update_ai_identity(
             .bind(id)
             .execute(&state.pool)
             .await?;
+    }
+    if let Some(raw) = &body.tool_exposure {
+        let tool_exposure = parse_tool_exposure(raw)?;
+        sqlx::query(
+            "UPDATE ai_identities SET tool_exposure = $1 WHERE id = $2 AND deleted_at IS NULL",
+        )
+        .bind(tool_exposure.as_str())
+        .bind(id)
+        .execute(&state.pool)
+        .await?;
     }
     append_audit(
         &state.pool,

@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.4.0 — 2026-12-14
+
+Context-efficient MCP for LLM clients (MCP server 1.2.0).
+
+### Added
+
+- Per-identity `tool_exposure` (`full` | `core`, default `full`), set in AI Identities or with `PATCH /api/v1/admin/ai-identities/{id}`. In `core` mode `tools/list` returns only the core tools plus `search_tools`, `describe_tool` and `call_tool`; hidden tools are found and invoked lazily, filtered by effective rights, with the same validation, authz and audit as a direct call. `describe_tool` can reveal a tool for the session through `notifications/tools/list_changed`. A `core` session lists about 2k tokens of tools instead of about 10k.
+- Single-use transfer URLs so file bytes never go through the model context: `create_upload_url` (then `curl -T` from the client shell) and `download_command_artifact` with `mode: "url"` (then `curl -o`). Tokens carry 256 random bits, are stored hashed, expire after 10 minutes (`TRANSFER_URL_TTL_SECS`), are bound to one identity and one artifact, and are never logged. Uploads are size-limited while streaming and the sha256 is computed server-side and checked against the optional client value. Served by the API at `/api/v1/transfers/{token}`.
+- `get_command` and `execute_command` (with `wait=true`) accept `max_output_bytes` to keep only the tail of stdout and stderr, reported as `output.truncated` with total sizes. The full output is available through `download_command_artifact` with `source: "stdout" | "stderr"` and `mode: "url"`.
+- `hecate://skill/execute-command` resource with the per-command notes previously embedded in the `execute_command` description.
+- MCP settings: `MCP_TOOL_EXPOSURE` (`identity` | `full` | `core`), `MCP_REVEAL_DESCRIBED_TOOLS`, `HECATE_TRANSFER_BASE_URL`.
+
+### Changed
+
+- `list_machines` returns a compact view by default (id, name, os, online, tags); use `view: "full"` for the previous output.
+- Shorter tool descriptions that point to `hecate://skill/*`; `hecate://skill/overview` and `hecate://skill/file-commands` document core mode and the URL transfer flow.
+- `upload_command_artifact` (inline base64) and `download_command_artifact` content mode still work but are documented for small text files only.
+
+### Fixed
+
+- MCP Streamable HTTP: an `initialize` request carrying a stale `mcp-session-id` (after an MCP restart or a client reconnect) now opens a new session; other requests on an unknown session return HTTP 404 so clients re-initialize.
+- `file.push` / `desktop.clipboard.set`: a rejected input artifact (unknown, expired, already used, sha256 mismatch) no longer leaves an orphan command in the queue; the queue insert and the artifact link now commit in one transaction. Expired artifacts can no longer be linked before the cleanup loop removes them.
+- `remote.download` SSRF policy: the IPv6 check `fe80` used an impossible bit mask and never matched. Link-local stays covered by `is_unicast_link_local`; deprecated site-local `fec0::/10` is now blocked as well.
+- E2E test `bootstrap_admin_flow` used a login longer than the 32-character limit.
+
 ## 1.3.1 — 2026-12-07
 
 ### Fixed

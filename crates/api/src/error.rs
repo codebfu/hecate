@@ -22,6 +22,8 @@ pub enum ApiError {
     Conflict(String),
     #[error("too many requests: {0}")]
     TooManyRequests(String),
+    #[error("payload too large: {0}")]
+    PayloadTooLarge(String),
     #[error("internal error")]
     Internal(#[from] anyhow::Error),
     #[error("database error")]
@@ -38,6 +40,7 @@ impl IntoResponse for ApiError {
             ApiError::NotFound => (StatusCode::NOT_FOUND, "not_found", self.to_string()),
             ApiError::Conflict(m) => (StatusCode::CONFLICT, "conflict", m.clone()),
             ApiError::TooManyRequests(m) => (StatusCode::TOO_MANY_REQUESTS, "too_many_requests", m.clone()),
+            ApiError::PayloadTooLarge(m) => (StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large", m.clone()),
             ApiError::Internal(e) => {
                 tracing::error!(error = %e, "internal API error");
                 (StatusCode::INTERNAL_SERVER_ERROR, "internal", "internal error".into())

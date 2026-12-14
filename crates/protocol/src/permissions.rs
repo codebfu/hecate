@@ -241,11 +241,43 @@ pub fn validate_path_command_cwd_requirement(rules: &CapabilityProfileRules) -> 
     Ok(())
 }
 
+/// How many MCP tools an AI identity sees in `tools/list`.
+///
+/// - `Full`: every tool (default, backward compatible).
+/// - `Core`: core tools plus `search_tools` / `describe_tool` / `call_tool`; other tools
+///   are discovered and invoked lazily to keep the model context small.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ToolExposure {
+    #[default]
+    Full,
+    Core,
+}
+
+impl ToolExposure {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ToolExposure::Full => "full",
+            ToolExposure::Core => "core",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "full" => Some(ToolExposure::Full),
+            "core" => Some(ToolExposure::Core),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AiIdentitySummary {
     pub id: Uuid,
     pub name: String,
     pub active: bool,
+    #[serde(default)]
+    pub tool_exposure: ToolExposure,
 }
 
 /// Runtime capabilities exposed to AI clients (MCP `hecate://context/permissions`).
@@ -287,6 +319,21 @@ pub struct AiContextResponse {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tool_exposure_defaults_to_full_and_round_trips() {
+        let legacy: AiIdentitySummary = serde_json::from_value(serde_json::json!({
+            "id": "00000000-0000-4000-8000-000000000001",
+            "name": "legacy",
+            "active": true,
+        }))
+        .unwrap();
+        assert_eq!(legacy.tool_exposure, ToolExposure::Full);
+        assert_eq!(serde_json::to_value(ToolExposure::Core).unwrap(), "core");
+        assert_eq!(ToolExposure::parse("core"), Some(ToolExposure::Core));
+        assert_eq!(ToolExposure::parse("full"), Some(ToolExposure::Full));
+        assert_eq!(ToolExposure::parse("lazy"), None);
+    }
 
     #[test]
     fn default_rules_deny_machines_but_allow_system_info() {

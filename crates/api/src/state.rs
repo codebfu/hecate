@@ -44,6 +44,8 @@ pub struct AppConfig {
     pub hecate_repo_mirror_dir: PathBuf,
     pub command_artifacts_dir: PathBuf,
     pub command_artifact_ttl_hours: i64,
+    /// Lifetime of single-use transfer URLs (`create_upload_url`, download `mode: "url"`).
+    pub transfer_url_ttl_secs: i64,
     pub release_signing_public_key_b64: String,
     pub hecate_app_tag: String,
     pub server_update_trigger_path: PathBuf,
@@ -109,6 +111,9 @@ impl AppConfig {
                     .unwrap_or_else(|_| "/opt/hecate/command-artifacts".into()),
             ),
             command_artifact_ttl_hours,
+            transfer_url_ttl_secs: crate::transfers::parse_transfer_url_ttl_secs(
+                std::env::var("TRANSFER_URL_TTL_SECS").ok().as_deref(),
+            ),
             release_signing_public_key_b64: std::env::var("RELEASE_SIGNING_PUBLIC_KEY_B64")
                 .unwrap_or_default(),
             hecate_app_tag: std::env::var("HECATE_APP_TAG").unwrap_or_else(|_| "1.1.7".into()),

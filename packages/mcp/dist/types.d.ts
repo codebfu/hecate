@@ -57,10 +57,13 @@ export interface AiPermissionRules {
     timeout_secs: number;
     max_concurrent: number;
 }
+/** `full`: every tool in tools/list. `core`: core tools + search_tools/describe_tool/call_tool. */
+export type ToolExposure = "full" | "core";
 export interface AiIdentitySummary {
     id: string;
     name: string;
     active: boolean;
+    tool_exposure?: ToolExposure;
 }
 export interface AiContextCapabilities {
     elevation_enabled: boolean;
@@ -73,7 +76,7 @@ export interface AiContextAdminCapabilities {
     allowed_admin_commands: string[];
 }
 export type TagMatchMode = "any" | "all";
-export type AuthzProvenance = "operator" | "permission_request" | "import" | "seed";
+export type AuthzProvenance = "operator" | "permission_request" | "import" | "seed" | "system";
 export interface FleetScope {
     id: string;
     name: string;
@@ -260,6 +263,43 @@ export interface CommandArtifactDownloadResponse {
     size_bytes: number;
     content_base64: string;
 }
+export interface UploadTicket {
+    artifact_id: string;
+    /** Path relative to the public origin, e.g. /api/v1/transfers/htx_… */
+    upload_path: string;
+    expires_at: string;
+    max_bytes: number;
+    filename: string;
+    method: "PUT";
+}
+export type DownloadSource = "artifact" | "stdout" | "stderr";
+export interface DownloadTicket {
+    command_id: string;
+    source: DownloadSource;
+    download_path: string;
+    expires_at: string;
+    size_bytes: number;
+    sha256: string;
+    filename: string;
+}
+/**
+ * Right needed to call a tool, mirroring the Rust API checks:
+ * - identity: any active identity (results are scoped to its own data);
+ * - commands: allowed_commands contains one of `anyOf` (any command when omitted);
+ * - admin / platform: the named admin or platform command is allowed.
+ */
+export type ToolAccess = {
+    kind: "identity";
+} | {
+    kind: "commands";
+    anyOf?: string[];
+} | {
+    kind: "admin";
+    command: string;
+} | {
+    kind: "platform";
+    command: string;
+};
 export interface ToolAnnotationSpec {
     readOnlyHint: boolean;
     destructiveHint: boolean;
@@ -268,5 +308,6 @@ export interface ToolAnnotationSpec {
 export interface RegisteredToolSpec {
     name: string;
     annotations: ToolAnnotationSpec;
+    access: ToolAccess;
 }
 //# sourceMappingURL=types.d.ts.map

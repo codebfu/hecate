@@ -44,6 +44,7 @@ services:
       RELEASE_SIGNING_PUBLIC_KEY_B64: ${RELEASE_SIGNING_PUBLIC_KEY_B64}
       HECATE_REPO_URL: ${HECATE_REPO_URL:-https://repo.hecate-mcp.com}
       HECATE_APP_TAG: ${HECATE_APP_TAG:-1.0.0}
+      TRANSFER_URL_TTL_SECS: ${TRANSFER_URL_TTL_SECS:-600}
     ports:
       # Loopback only — terminate TLS in front (Caddy profile or host proxy).
       - "${API_BIND_ADDR:-127.0.0.1}:${API_PORT:-8080}:8080"
@@ -72,6 +73,9 @@ services:
       HECATE_INTERNAL_TOKEN: ${INTERNAL_TOKEN}
       MCP_ALLOWED_HOSTS: ${MCP_ALLOWED_HOSTS:-}
       HECATE_PUBLIC_BASE_URL: ${HECATE_PUBLIC_BASE_URL:-}
+      HECATE_TRANSFER_BASE_URL: ${HECATE_TRANSFER_BASE_URL:-}
+      MCP_TOOL_EXPOSURE: ${MCP_TOOL_EXPOSURE:-identity}
+      MCP_REVEAL_DESCRIBED_TOOLS: ${MCP_REVEAL_DESCRIBED_TOOLS:-1}
     # Loopback only — put a reverse proxy in front for internet exposure.
     ports:
       - "${MCP_BIND_ADDR:-127.0.0.1}:${MCP_PORT:-3100}:3100"

@@ -4,7 +4,7 @@
 import { Fragment, FormEvent, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
-import { apiClient } from "../api/client.js";
+import { apiClient, type ToolExposure } from "../api/client.js";
 import { LIST_REFETCH_MS } from "../queries/refetch.js";
 import { GrantAssignmentsPanel } from "../components/GrantAssignmentsPanel.js";
 import { ErrorState, LoadingState, PageHeader } from "../components/Layout.js";
@@ -172,6 +172,7 @@ export function AiIdentitiesPage() {
       id: string;
       patch: {
         active?: boolean;
+        tool_exposure?: ToolExposure;
         requires_approval_for_shell?: boolean;
         requires_approval_for_elevated?: boolean;
       };
@@ -255,6 +256,9 @@ export function AiIdentitiesPage() {
           <tr>
             <th>Name</th>
             <th>Active</th>
+            <th title="Which tools MCP lists for this identity: full = every tool; core = core tools + search_tools / describe_tool / call_tool (smaller LLM context).">
+              MCP tools
+            </th>
             <th>Content policy</th>
             {isAdmin ? <th>Actions</th> : null}
           </tr>
@@ -269,6 +273,26 @@ export function AiIdentitiesPage() {
                   </button>
                 </td>
                 <td>{identity.active ? "yes" : "no"}</td>
+                <td>
+                  {isAdmin ? (
+                    <select
+                      aria-label={`MCP tool exposure for ${identity.name}`}
+                      value={identity.tool_exposure ?? "full"}
+                      disabled={updateMutation.isPending}
+                      onChange={(event) =>
+                        updateMutation.mutate({
+                          id: identity.id,
+                          patch: { tool_exposure: event.target.value as ToolExposure },
+                        })
+                      }
+                    >
+                      <option value="full">full</option>
+                      <option value="core">core (tool search)</option>
+                    </select>
+                  ) : (
+                    identity.tool_exposure ?? "full"
+                  )}
+                </td>
                 <td>
                   {identity.content_policy_locked ? (
                     <strong className="error">Locked</strong>
@@ -318,7 +342,7 @@ export function AiIdentitiesPage() {
               </tr>
               {expandedId === identity.id ? (
                 <tr key={`${identity.id}-panel`}>
-                  <td colSpan={isAdmin ? 4 : 3}>
+                  <td colSpan={isAdmin ? 5 : 4}>
                     <IdentityPanel identityId={identity.id} isAdmin={isAdmin} />
                   </td>
                 </tr>

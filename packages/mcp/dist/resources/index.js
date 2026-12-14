@@ -9,7 +9,7 @@ export const STATIC_RESOURCES = [
     {
         uri: "hecate://skill/overview",
         name: "Hecate Overview",
-        description: "Overview of Hecate fleet management, pull-only agents, and AI identity role.",
+        description: "Overview of Hecate fleet management, pull-only agents, AI identity role, and core tool mode (search_tools / describe_tool / call_tool).",
         relativePath: "skills/overview.md",
         mimeType: "text/markdown",
     },
@@ -49,6 +49,13 @@ export const STATIC_RESOURCES = [
         mimeType: "text/markdown",
     },
     {
+        uri: "hecate://skill/execute-command",
+        name: "execute_command Reference",
+        description: "Per-command notes for execute_command: shell.run, system.reboot, file.*, desktop.*, android.*, helper.install, proxmox.*, large output.",
+        relativePath: "skills/execute-command.md",
+        mimeType: "text/markdown",
+    },
+    {
         uri: "hecate://skill/elevated-execution",
         name: "Elevated Execution",
         description: "How to run root/admin commands with elevated=true (OS-dependent sudo/admin).",
@@ -65,7 +72,7 @@ export const STATIC_RESOURCES = [
     {
         uri: "hecate://skill/file-commands",
         name: "File Commands",
-        description: "Workflows for file.pull, file.push, remote.download, and local file/folder manipulation.",
+        description: "File transfer without bytes in the conversation (create_upload_url / download URLs + curl), file.pull, file.push, remote.download, local file ops.",
         relativePath: "skills/file-commands.md",
         mimeType: "text/markdown",
     },

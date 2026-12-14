@@ -1,4 +1,4 @@
-import type { AiContextResponse, AuthzCatalogResponse, CommandArtifactDownloadResponse, CommandArtifactUploadResponse, CommandDetail, CommandEnqueueResponse, EffectiveRightsReport, MachineSummary, AdminCommandResponse, PlatformCommandResponse } from "./types.js";
+import type { AiContextResponse, AuthzCatalogResponse, CommandArtifactDownloadResponse, CommandArtifactUploadResponse, CommandDetail, CommandEnqueueResponse, DownloadSource, DownloadTicket, EffectiveRightsReport, MachineSummary, AdminCommandResponse, PlatformCommandResponse, UploadTicket } from "./types.js";
 export interface HecateApiClientOptions {
     baseUrl: string;
     internalToken: string;
@@ -33,6 +33,14 @@ export declare class HecateApiClient {
     executePlatformCommand(commandName: string, params?: Record<string, unknown>): Promise<PlatformCommandResponse>;
     executeAdminCommand(commandName: string, params?: Record<string, unknown>): Promise<AdminCommandResponse>;
     uploadCommandArtifact(content: Buffer, filename: string, sha256?: string): Promise<CommandArtifactUploadResponse>;
+    /** Mint a single-use upload URL ticket for the authenticated identity. */
+    createUploadTicket(body: {
+        filename: string;
+        size_bytes?: number;
+        sha256?: string;
+    }): Promise<UploadTicket>;
+    /** Mint a single-use download URL ticket for a command artifact or its stdout/stderr. */
+    createDownloadTicket(commandId: string, source: DownloadSource): Promise<DownloadTicket>;
     downloadCommandArtifact(commandId: string): Promise<CommandArtifactDownloadResponse>;
     private request;
 }

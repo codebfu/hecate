@@ -26,9 +26,15 @@ import {
   registerRequestPermissionsTool,
 } from "./admin_tools.js";
 import { registerUploadCommandArtifactTool } from "./upload_command_artifact.js";
+import { registerCreateUploadUrlTool } from "./create_upload_url.js";
+import type { TransferUrlOptions } from "./transfer_urls.js";
 import type { RegisteredToolSpec } from "../types.js";
 
-export function registerTools(server: McpServer, client: HecateApiClient): RegisteredToolSpec[] {
+export function registerTools(
+  server: McpServer,
+  client: HecateApiClient,
+  options: TransferUrlOptions = {},
+): RegisteredToolSpec[] {
   return [
     registerListMachinesTool(server, client),
     registerGetMachineTool(server, client),
@@ -49,9 +55,10 @@ export function registerTools(server: McpServer, client: HecateApiClient): Regis
     registerApproveQueueCommandTool(server, client),
     registerCancelQueueCommandTool(server, client),
     registerUploadCommandArtifactTool(server, client),
-    registerDownloadCommandArtifactTool(server, client),
+    registerCreateUploadUrlTool(server, client, options),
+    registerDownloadCommandArtifactTool(server, client, options),
     ...registerRepoTools(server, client),
   ];
 }
 
-export { TOOL_SPECS } from "./specs.js";
+export { CORE_TOOL_NAMES, META_TOOL_NAMES, TOOL_SPECS } from "./specs.js";
