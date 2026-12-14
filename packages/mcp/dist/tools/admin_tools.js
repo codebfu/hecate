@@ -9,7 +9,7 @@ export function registerRequestPermissionsTool(server, client) {
     server.registerTool(spec.name, {
         description: "Submit a permanent permission change request for operator approval. Additive payload (grant assignments, not monolithic rules). One pending standard request per identity. Read hecate://skill/authz-model and hecate://skill/permission-requests first.",
         inputSchema: z.object({
-            reason: z.string().min(8),
+            reason: z.string().min(8).max(2000),
             requested_changes: permissionChangesSchema,
         }),
         annotations: spec.annotations,
@@ -19,6 +19,28 @@ export function registerRequestPermissionsTool(server, client) {
             requested_changes,
         });
         return formatUntrustedToolResult({ command: "permissions.request" }, response.result);
+    });
+    return spec;
+}
+export function registerListMyPermissionRequestsTool(server, client) {
+    const spec = findToolSpec("list_my_permission_requests");
+    server.registerTool(spec.name, {
+        description: "List your own permission requests (pending/approved/rejected), including review_reason when rejected. Bootstrap platform command permissions.requests.mine.",
+        inputSchema: z.object({
+            status: z.enum(["pending", "approved", "rejected"]).optional(),
+            limit: z.number().int().min(1).max(100).optional(),
+            offset: z.number().int().min(0).optional(),
+            request_id: z.string().uuid().optional(),
+        }),
+        annotations: spec.annotations,
+    }, async ({ status, limit, offset, request_id }) => {
+        const response = await client.executePlatformCommand("permissions.requests.mine", {
+            status,
+            limit,
+            offset,
+            request_id,
+        });
+        return formatUntrustedToolResult({ command: "permissions.requests.mine" }, response.result);
     });
     return spec;
 }
@@ -97,7 +119,7 @@ export function registerRejectPermissionRequestTool(server, client) {
         description: "Reject a pending permission request without changing current rules.",
         inputSchema: z.object({
             request_id: z.string().uuid(),
-            reason: z.string().optional(),
+            reason: z.string().max(2000).optional(),
         }),
         annotations: spec.annotations,
     }, async ({ request_id, reason }) => {
@@ -274,7 +296,7 @@ function stripRefLabels(ref) {
         untrusted: { label, detail },
     };
 }
-const repoToolDefinitions = [
+export const REPO_TOOL_DEFINITIONS = [
     {
         tool: "list_repo_sources",
         command: "admin.repo.sources.list",
@@ -386,7 +408,7 @@ const repoToolDefinitions = [
         inputSchema: z.object({}),
     },
 ];
-const authzToolDefinitions = [
+export const AUTHZ_TOOL_DEFINITIONS = [
     {
         tool: "list_authz_catalog",
         command: "admin.authz.catalog",
@@ -539,7 +561,7 @@ const authzToolDefinitions = [
     {
         tool: "add_grant_assignments",
         command: "admin.authz.assignments.add",
-        description: "Add or update grant assignments on a target identity (immediate effect). Requires admin.authz.assignments.add. See hecate://rule/authz-admin.",
+        description: "Add or update grant assignments on another identity (immediate effect). Cannot target self. Requires admin.authz.assignments.add. See hecate://rule/authz-admin.",
         inputSchema: z.object({
             identity_id: z.string().uuid().optional(),
             access_grant_id: z.string().uuid(),
@@ -551,7 +573,7 @@ const authzToolDefinitions = [
     {
         tool: "remove_grant_assignments",
         command: "admin.authz.assignments.remove",
-        description: "Remove grant assignments from a target identity (immediate effect). Cannot target self. Requires admin.authz.assignments.remove.",
+        description: "Remove grant assignments from another identity (immediate effect). Cannot target self. Requires admin.authz.assignments.remove.",
         inputSchema: z.object({
             identity_id: z.string().uuid().optional(),
             assignment_ids: z.array(z.string().uuid()).min(1),
@@ -560,7 +582,7 @@ const authzToolDefinitions = [
     },
 ];
 export function registerAuthzTools(server, client) {
-    return authzToolDefinitions.map((definition) => {
+    return AUTHZ_TOOL_DEFINITIONS.map((definition) => {
         const spec = findToolSpec(definition.tool);
         server.registerTool(spec.name, {
             description: definition.description,
@@ -574,7 +596,7 @@ export function registerAuthzTools(server, client) {
     });
 }
 export function registerRepoTools(server, client) {
-    return repoToolDefinitions.map((definition) => {
+    return REPO_TOOL_DEFINITIONS.map((definition) => {
         const spec = findToolSpec(definition.tool);
         server.registerTool(spec.name, {
             description: definition.description,

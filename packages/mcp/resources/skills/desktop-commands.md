@@ -19,7 +19,7 @@ Read `hecate://context/permissions` first. Prefer machines tagged `gui:ready`.
 ## One-shot workflow
 
 1. `desktop.info`
-2. `desktop.screenshot` → `download_command_artifact`
+2. `desktop.screenshot` → `download_command_artifact` (`mode: "url"`, then open the file locally)
 3. `desktop.click` / `desktop.drag` / `desktop.type` / `desktop.key` / clipboard
 4. Screenshot again to verify
 
@@ -39,7 +39,9 @@ Read `hecate://context/permissions` first. Prefer machines tagged `gui:ready`.
 ```
 
 Stdout includes `artifact_id`, `sha256`, `width`, `height`, `format`, `display_id`.
-Download with `download_command_artifact`.
+Download with `download_command_artifact`. Prefer `mode: "url"` and fetch the image with the returned `curl`
+line, then open the local file with your own image-reading tool: inline base64 (`mode: "content"`) is large
+and is not rendered as an image.
 
 ### Input
 
@@ -54,7 +56,7 @@ Download with `download_command_artifact`.
 
 - `desktop.clipboard.get` — `{ "format"?: "text"|"image" }` (image → artifact)
 - `desktop.clipboard.set` text — `{ "text": "..." }`
-- `desktop.clipboard.set` image — upload via `upload_command_artifact`, then
+- `desktop.clipboard.set` image — upload via `create_upload_url` + local `curl` (see `hecate://skill/file-commands`), then
   `{ "artifact_id", "sha256", "format": "image/png" }`
 
 ## Session workflow (streaming frames via artifacts)

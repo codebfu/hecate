@@ -451,6 +451,10 @@ async fn enqueue_command(
             .unwrap_or(policy_timeout);
         requested.min(policy_timeout).max(1) as i32
     };
+    // The queue row and the input-artifact link commit together: a rejected link
+    // (unknown, expired, foreign or already used artifact, sha256 mismatch) must not
+    // leave a dispatchable command without its payload.
+    let mut tx = state.pool.begin().await?;
     sqlx::query(
         "INSERT INTO command_queue (
             id, machine_id, ai_identity_id, command_name, params, status, timeout_secs,
@@ -471,7 +475,7 @@ async fn enqueue_command(
     .bind(timeout_secs)
     .bind(matched.assignment_id)
     .bind(snapshot_json)
-    .execute(&state.pool)
+    .execute(&mut *tx)
     .await?;
 
     if body.command_name == "file.push"
@@ -488,7 +492,7 @@ async fn enqueue_command(
             .and_then(|value| value.as_str())
             .unwrap_or_default();
         command_artifacts::link_input_artifact_to_command(
-            &state.pool,
+            &mut tx,
             identity_id,
             command_id,
             artifact_id,
@@ -496,6 +500,7 @@ async fn enqueue_command(
         )
         .await?;
     }
+    tx.commit().await?;
 
     append_audit(
         &state.pool,
@@ -682,8 +687,8 @@ async fn ai_context(
     headers: HeaderMap,
 ) -> ApiResult<Json<AiContextResponse>> {
     let identity_id = verify_internal_token(&state, &headers).await?;
-    let identity: (Uuid, String, bool) = sqlx::query_as(
-        "SELECT id, name, active FROM ai_identities
+    let identity: (Uuid, String, bool, String) = sqlx::query_as(
+        "SELECT id, name, active, tool_exposure FROM ai_identities
          WHERE id = $1 AND deleted_at IS NULL",
     )
     .bind(identity_id)
@@ -730,6 +735,8 @@ async fn ai_context(
             id: identity.0,
             name: identity.1,
             active: identity.2,
+            tool_exposure: hecate_protocol::permissions::ToolExposure::parse(&identity.3)
+                .unwrap_or_default(),
         },
         grant_assignments: effective.assignments,
         effective_summary: effective.summary,

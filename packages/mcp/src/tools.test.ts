@@ -7,12 +7,17 @@ import { listAllResourceDefinitions } from "./resources/index.js";
 import { readStaticResource } from "./resources/index.js";
 import { splitCommandDetail } from "./tools/get_command.js";
 import { splitMachineSummary } from "./tools/get_machine.js";
-import { splitActionQueue, splitPermissionRequests } from "./tools/admin_tools.js";
+import {
+  AUTHZ_TOOL_DEFINITIONS,
+  REPO_TOOL_DEFINITIONS,
+  splitActionQueue,
+  splitPermissionRequests,
+} from "./tools/admin_tools.js";
 import { formatUntrustedToolResult } from "./tools/untrusted.js";
 
 describe("tool annotations", () => {
-  it("defines fifty-three tools", () => {
-    expect(TOOL_SPECS).toHaveLength(53);
+  it("defines fifty-seven tools", () => {
+    expect(TOOL_SPECS).toHaveLength(57);
   });
 
   it("marks read-only tools", () => {
@@ -40,7 +45,9 @@ describe("tool annotations", () => {
       "preview_fleet_scope",
       "read_effective_rights",
       "read_grant_assignments",
-    ]);
+      "search_tools",
+      "describe_tool",
+    ].sort());
   });
 
   it("marks mutating tools", () => {
@@ -50,11 +57,13 @@ describe("tool annotations", () => {
       "add_repo_source",
       "approve_permission_request",
       "approve_queue_command",
+      "call_tool",
       "cancel_command",
       "cancel_queue_command",
       "create_access_grant",
       "create_capability_profile",
       "create_fleet_scope",
+      "create_upload_url",
       "delete_access_grant",
       "delete_capability_profile",
       "delete_fleet_scope",
@@ -78,6 +87,19 @@ describe("tool annotations", () => {
       "upgrade_repo_feature",
       "upload_command_artifact",
     ]);
+  });
+
+  it("declares the admin command each admin tool needs", () => {
+    for (const definition of [...AUTHZ_TOOL_DEFINITIONS, ...REPO_TOOL_DEFINITIONS]) {
+      const spec = TOOL_SPECS.find((tool) => tool.name === definition.tool);
+      expect(spec?.access, definition.tool).toEqual({ kind: "admin", command: definition.command });
+    }
+  });
+
+  it("gives every tool an access requirement", () => {
+    for (const spec of TOOL_SPECS) {
+      expect(spec.access, spec.name).toBeDefined();
+    }
   });
 
   it("marks execute_command as destructive", () => {
@@ -199,9 +221,10 @@ describe("untrusted_output", () => {
 });
 
 describe("resources", () => {
-  it("lists nineteen static plus three dynamic resources", () => {
+  it("lists twenty static plus three dynamic resources", () => {
     const resources = listAllResourceDefinitions();
-    expect(resources).toHaveLength(22);
+    expect(resources).toHaveLength(23);
+    expect(resources.some((r) => r.uri === "hecate://skill/execute-command")).toBe(true);
     expect(resources.some((r) => r.uri === "hecate://context/permissions")).toBe(true);
     expect(resources.some((r) => r.uri === "hecate://context/authz-catalog")).toBe(true);
     expect(resources.some((r) => r.uri === "hecate://context/effective-rights")).toBe(true);

@@ -120,11 +120,15 @@ export interface LatestAgentRelease {
   download_path: string;
 }
 
+/** MCP tools/list exposure: `full` (every tool) or `core` (core tools + tool search). */
+export type ToolExposure = "full" | "core";
+
 export interface AiIdentitySummary {
   id: string;
   name: string;
   description?: string;
   active: boolean;
+  tool_exposure?: ToolExposure;
   requires_approval_for_shell: boolean;
   requires_approval_for_elevated?: boolean;
   created_at?: string;
@@ -999,6 +1003,7 @@ export class ApiClient {
       name?: string;
       description?: string;
       active?: boolean;
+      tool_exposure?: ToolExposure;
       requires_approval_for_shell?: boolean;
       requires_approval_for_elevated?: boolean;
     },

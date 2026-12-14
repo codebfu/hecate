@@ -18,6 +18,7 @@ mod audit;
 mod backup;
 mod backup_crypto;
 mod task_crypto;
+mod transfers;
 mod crypto;
 mod enrollment;
 mod error;
@@ -76,7 +77,10 @@ async fn main() -> anyhow::Result<()> {
 
     tokio::spawn(machines::run_offline_sweeper(pool.clone()));
     server_update::spawn_server_update_loop(pool.clone(), app_state.config.clone());
-    command_artifacts::spawn_artifact_cleanup_loop(pool.clone());
+    command_artifacts::spawn_artifact_cleanup_loop(
+        pool.clone(),
+        app_state.config.command_artifacts_dir.clone(),
+    );
     command_queue::spawn_stale_command_reaper(pool.clone());
     reboot_watch::spawn_reboot_watcher(pool.clone());
     key_rotation::spawn_key_rotation_loop(pool.clone());

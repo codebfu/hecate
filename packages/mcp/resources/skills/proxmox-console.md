@@ -24,7 +24,7 @@ required commands must be present in `allowed_commands`.
    follow-up commands for that session use approve-once.
 2. Fetch:
    `proxmox.console.frame` with `{ "session_id": "..." }`, then download the
-   returned image with `download_command_artifact`.
+   returned image with `download_command_artifact` (`mode: "url"` + local `curl` recommended).
 3. Interact:
    `proxmox.console.input` with
    `{ "session_id": "...", "events": [{ "action": "key", "key": "Enter" }] }`.

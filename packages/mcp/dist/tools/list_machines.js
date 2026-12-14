@@ -4,14 +4,41 @@ import { z } from "zod";
 import { findToolSpec } from "./specs.js";
 import { splitMachineSummary } from "./get_machine.js";
 import { formatUntrustedToolResult } from "./untrusted.js";
+export const listMachinesInputSchema = z.object({
+    view: z.enum(["compact", "full"]).default("compact"),
+});
+/**
+ * Compact listing: server metadata (id, os, online, tags) plus the agent-reported
+ * hostname as `name` under untrusted output.
+ */
+export function compactMachineListing(machines) {
+    return {
+        metadata: {
+            machines: machines.map((machine) => ({
+                id: machine.id,
+                os: machine.os,
+                online: machine.status === "online",
+                tags: machine.tags,
+            })),
+        },
+        untrusted: {
+            machines: machines.map((machine) => ({ id: machine.id, name: machine.hostname })),
+        },
+    };
+}
 export function registerListMachinesTool(server, client) {
     const spec = findToolSpec("list_machines");
     server.registerTool(spec.name, {
-        description: "List machines authorized for the current AI identity. Each entry includes agent_runtime hints for OS-dependent elevation (use elevated=true in shell.run, never sudo in argv).",
-        inputSchema: z.object({}),
+        description: "List machines you may target. view=compact (default): id, name, os, online, tags. " +
+            "view=full adds agent versions, health, installable_helpers and agent_runtime elevation hints (or call get_machine).",
+        inputSchema: listMachinesInputSchema,
         annotations: spec.annotations,
-    }, async () => {
+    }, async ({ view }) => {
         const machines = await client.listMachines();
+        if (view === "compact") {
+            const { metadata, untrusted } = compactMachineListing(machines);
+            return formatUntrustedToolResult(metadata, untrusted);
+        }
         const split = machines.map((machine) => {
             const { metadata, untrustedOutput } = splitMachineSummary(machine);
             return {

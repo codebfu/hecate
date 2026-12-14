@@ -9,6 +9,7 @@ pub(crate) mod internal;
 pub(crate) mod proxy;
 pub(crate) mod releases;
 pub(crate) mod system;
+pub(crate) mod transfers;
 
 use std::path::PathBuf;
 
@@ -59,12 +60,25 @@ pub fn router(state: AppState) -> Router {
         .merge(internal::router())
         .merge(releases::router())
         .merge(system::router())
+        .merge(transfers::router())
         .fallback_service(static_files)
         .with_state(state.clone())
         .layer(DefaultBodyLimit::max(MAX_REQUEST_BODY_BYTES))
         .layer(build_cors_layer(&state))
         .layer(ui_security_headers)
-        .layer(TraceLayer::new_for_http())
+        .layer(TraceLayer::new_for_http().make_span_with(redacting_make_span))
+}
+
+/// Same fields as tower-http's default span, with transfer tokens redacted from the URI.
+fn redacting_make_span(request: &axum::http::Request<axum::body::Body>) -> tracing::Span {
+    let path = crate::transfers::redact_transfer_path(request.uri().path());
+    tracing::debug_span!(
+        target: "tower_http::trace::make_span",
+        "request",
+        method = %request.method(),
+        uri = %path,
+        version = ?request.version(),
+    )
 }
 
 fn build_cors_layer(state: &AppState) -> CorsLayer {

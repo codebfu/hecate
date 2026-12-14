@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { z } from "zod";
 import { findToolSpec } from "./specs.js";
+/** Above this size the URL flow is strongly preferred (inline still works for compatibility). */
+export const INLINE_UPLOAD_RECOMMENDED_MAX_BYTES = 64 * 1024;
 export const uploadCommandArtifactInputSchema = z.object({
     content_base64: z.string().min(1),
     sha256: z.string().length(64).optional(),
@@ -10,24 +12,21 @@ export const uploadCommandArtifactInputSchema = z.object({
 export function registerUploadCommandArtifactTool(server, client) {
     const spec = findToolSpec("upload_command_artifact");
     server.registerTool(spec.name, {
-        description: `Upload a file to the Hecate server before enqueueing file.push or desktop.clipboard.set (image).
-
-Workflow (file.push):
-1. upload_command_artifact → receive artifact_id and sha256
-2. execute_command with command_name=file.push and params { dest_path, artifact_id, sha256, mode? }
-
-Workflow (clipboard image):
-1. upload_command_artifact → receive artifact_id and sha256
-2. execute_command with command_name=desktop.clipboard.set and params { artifact_id, sha256, format: "image/png" }
-
-Files are staged on the server; the agent pulls them on the next dispatch.`,
+        description: "Inline base64 upload, only for small text files (<= 64 KiB): the content stays in the conversation. " +
+            "Prefer create_upload_url + local curl. Returns artifact_id and sha256 for file.push / desktop.clipboard.set. See hecate://skill/file-commands.",
         inputSchema: uploadCommandArtifactInputSchema,
         annotations: spec.annotations,
     }, async ({ content_base64, sha256, filename }) => {
         const content = Buffer.from(content_base64, "base64");
         const stored = await client.uploadCommandArtifact(content, filename, sha256);
+        const result = content.length > INLINE_UPLOAD_RECOMMENDED_MAX_BYTES
+            ? {
+                ...stored,
+                notice: "Inline uploads above 64 KiB bloat the conversation; use create_upload_url + curl next time.",
+            }
+            : stored;
         return {
-            content: [{ type: "text", text: JSON.stringify(stored, null, 2) }],
+            content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
         };
     });
     return spec;

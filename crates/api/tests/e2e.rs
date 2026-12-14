@@ -53,7 +53,8 @@ async fn bootstrap_admin_flow() {
         return;
     }
     let client = Client::new();
-    let login = format!("admin_{}", Uuid::new_v4().simple());
+    // Logins are limited to 32 characters.
+    let login = format!("admin_{}", &Uuid::new_v4().simple().to_string()[..12]);
     let resp = client
         .post(format!("{}/api/v1/auth/bootstrap", base_url()))
         .json(&json!({ "login": login, "password": "securepassword123" }))

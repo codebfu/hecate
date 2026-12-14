@@ -8,10 +8,13 @@ import type {
   CommandArtifactUploadResponse,
   CommandDetail,
   CommandEnqueueResponse,
+  DownloadSource,
+  DownloadTicket,
   EffectiveRightsReport,
   MachineSummary,
   AdminCommandResponse,
   PlatformCommandResponse,
+  UploadTicket,
 } from "./types.js";
 
 export interface HecateApiClientOptions {
@@ -181,6 +184,23 @@ export class HecateApiClient {
       );
     }
     return parsed as CommandArtifactUploadResponse;
+  }
+
+  /** Mint a single-use upload URL ticket for the authenticated identity. */
+  async createUploadTicket(body: {
+    filename: string;
+    size_bytes?: number;
+    sha256?: string;
+  }): Promise<UploadTicket> {
+    return this.request<UploadTicket>("POST", "/internal/transfers/upload", body);
+  }
+
+  /** Mint a single-use download URL ticket for a command artifact or its stdout/stderr. */
+  async createDownloadTicket(commandId: string, source: DownloadSource): Promise<DownloadTicket> {
+    return this.request<DownloadTicket>("POST", "/internal/transfers/download", {
+      command_id: commandId,
+      source,
+    });
   }
 
   async downloadCommandArtifact(commandId: string): Promise<CommandArtifactDownloadResponse> {

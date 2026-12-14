@@ -39,6 +39,7 @@ services:
       WEBAUTHN_RP_ORIGIN: ${WEBAUTHN_RP_ORIGIN:-http://localhost:8080}
       BIND_ADDR: 0.0.0.0:8080
       RUST_LOG: ${RUST_LOG:-info}
+      TRANSFER_URL_TTL_SECS: ${TRANSFER_URL_TTL_SECS:-600}
     ports:
       # Dev default: loopback. Override API_BIND_ADDR=0.0.0.0 only on trusted hosts.
       - "${API_BIND_ADDR:-127.0.0.1}:${API_PORT:-8080}:8080"
@@ -60,6 +61,9 @@ services:
       HECATE_INTERNAL_TOKEN: ${INTERNAL_TOKEN:-dev-internal-token-change-me}
       MCP_ALLOWED_HOSTS: ${MCP_ALLOWED_HOSTS:-127.0.0.1,localhost,[::1],mcp}
       HECATE_PUBLIC_BASE_URL: ${HECATE_PUBLIC_BASE_URL:-}
+      HECATE_TRANSFER_BASE_URL: ${HECATE_TRANSFER_BASE_URL:-}
+      MCP_TOOL_EXPOSURE: ${MCP_TOOL_EXPOSURE:-identity}
+      MCP_REVEAL_DESCRIBED_TOOLS: ${MCP_REVEAL_DESCRIBED_TOOLS:-1}
     # Local/dev only: bind to loopback so MCP is not reachable from the LAN/internet.
     # Production (Ansible-deployed) compose has no published port for `mcp` at all —
     # it is reached only via the `caddy` reverse proxy on the internal `frontend`

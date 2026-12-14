@@ -422,7 +422,7 @@ function stripRefLabels(ref: unknown): { metadata: unknown; untrusted: unknown }
   };
 }
 
-const repoToolDefinitions = [
+export const REPO_TOOL_DEFINITIONS = [
   {
     tool: "list_repo_sources",
     command: "admin.repo.sources.list",
@@ -538,7 +538,7 @@ const repoToolDefinitions = [
   },
 ] as const;
 
-const authzToolDefinitions = [
+export const AUTHZ_TOOL_DEFINITIONS = [
   {
     tool: "list_authz_catalog",
     command: "admin.authz.catalog",
@@ -716,7 +716,7 @@ const authzToolDefinitions = [
 ] as const;
 
 export function registerAuthzTools(server: McpServer, client: HecateApiClient) {
-  return authzToolDefinitions.map((definition) => {
+  return AUTHZ_TOOL_DEFINITIONS.map((definition) => {
     const spec = findToolSpec(definition.tool)!;
     server.registerTool(
       spec.name,
@@ -741,7 +741,7 @@ export function registerAuthzTools(server: McpServer, client: HecateApiClient) {
 }
 
 export function registerRepoTools(server: McpServer, client: HecateApiClient) {
-  return repoToolDefinitions.map((definition) => {
+  return REPO_TOOL_DEFINITIONS.map((definition) => {
     const spec = findToolSpec(definition.tool)!;
     server.registerTool(
       spec.name,

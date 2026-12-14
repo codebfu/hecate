@@ -7,9 +7,10 @@ import { registerGetCommandTool } from "./get_command.js";
 import { registerGetMachineTool } from "./get_machine.js";
 import { registerListCommandsTool } from "./list_commands.js";
 import { registerListMachinesTool } from "./list_machines.js";
-import { registerApprovePermissionRequestTool, registerApproveQueueCommandTool, registerAuthzTools, registerCancelQueueCommandTool, registerListActionQueueTool, registerListAuditEventsTool, registerListPermissionRequestsTool, registerReadEffectiveRightsTool, registerReadGrantAssignmentsTool, registerRejectPermissionRequestTool, registerRepoTools, registerRequestPermissionsTool, } from "./admin_tools.js";
+import { registerApprovePermissionRequestTool, registerApproveQueueCommandTool, registerAuthzTools, registerCancelQueueCommandTool, registerListActionQueueTool, registerListAuditEventsTool, registerListPermissionRequestsTool, registerListMyPermissionRequestsTool, registerReadEffectiveRightsTool, registerReadGrantAssignmentsTool, registerRejectPermissionRequestTool, registerRepoTools, registerRequestPermissionsTool, } from "./admin_tools.js";
 import { registerUploadCommandArtifactTool } from "./upload_command_artifact.js";
-export function registerTools(server, client) {
+import { registerCreateUploadUrlTool } from "./create_upload_url.js";
+export function registerTools(server, client, options = {}) {
     return [
         registerListMachinesTool(server, client),
         registerGetMachineTool(server, client),
@@ -18,6 +19,7 @@ export function registerTools(server, client) {
         registerExecuteCommandTool(server, client),
         registerCancelCommandTool(server, client),
         registerRequestPermissionsTool(server, client),
+        registerListMyPermissionRequestsTool(server, client),
         registerReadGrantAssignmentsTool(server, client),
         registerReadEffectiveRightsTool(server, client),
         ...registerAuthzTools(server, client),
@@ -29,9 +31,10 @@ export function registerTools(server, client) {
         registerApproveQueueCommandTool(server, client),
         registerCancelQueueCommandTool(server, client),
         registerUploadCommandArtifactTool(server, client),
-        registerDownloadCommandArtifactTool(server, client),
+        registerCreateUploadUrlTool(server, client, options),
+        registerDownloadCommandArtifactTool(server, client, options),
         ...registerRepoTools(server, client),
     ];
 }
-export { TOOL_SPECS } from "./specs.js";
+export { CORE_TOOL_NAMES, META_TOOL_NAMES, TOOL_SPECS } from "./specs.js";
 //# sourceMappingURL=index.js.map

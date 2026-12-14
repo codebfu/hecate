@@ -124,6 +124,17 @@ export class HecateApiClient {
         }
         return parsed;
     }
+    /** Mint a single-use upload URL ticket for the authenticated identity. */
+    async createUploadTicket(body) {
+        return this.request("POST", "/internal/transfers/upload", body);
+    }
+    /** Mint a single-use download URL ticket for a command artifact or its stdout/stderr. */
+    async createDownloadTicket(commandId, source) {
+        return this.request("POST", "/internal/transfers/download", {
+            command_id: commandId,
+            source,
+        });
+    }
     async downloadCommandArtifact(commandId) {
         const headers = {
             Accept: "application/octet-stream",

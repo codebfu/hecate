@@ -19,6 +19,7 @@ pub mod audit;
 pub mod backup;
 pub mod backup_crypto;
 pub mod task_crypto;
+pub mod transfers;
 pub mod crypto;
 pub mod enrollment;
 pub mod error;

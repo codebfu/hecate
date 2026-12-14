@@ -191,42 +191,164 @@ pub async fn store_input_artifact(
     })
 }
 
-pub async fn link_input_artifact_to_command(
+/// Register an input artifact whose bytes were already streamed to `staged_path`
+/// (single-use upload URL). Applies the same content policy, expiry and audit as
+/// [`store_input_artifact`], then moves the file to its final location. The staged
+/// file is removed on any failure.
+#[allow(clippy::too_many_arguments)]
+pub async fn register_streamed_input_artifact(
     pool: &PgPool,
+    config: &AppConfig,
+    ai_identity_id: Uuid,
+    artifact_id: Uuid,
+    original_name: &str,
+    staged_path: &Path,
+    size_bytes: u64,
+    sha256: &str,
+) -> ApiResult<StoredInputArtifact> {
+    let result = register_streamed_input_artifact_inner(
+        pool,
+        config,
+        ai_identity_id,
+        artifact_id,
+        original_name,
+        staged_path,
+        size_bytes,
+        sha256,
+    )
+    .await;
+    if result.is_err() {
+        let _ = tokio::fs::remove_file(staged_path).await;
+    }
+    result
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn register_streamed_input_artifact_inner(
+    pool: &PgPool,
+    config: &AppConfig,
+    ai_identity_id: Uuid,
+    artifact_id: Uuid,
+    original_name: &str,
+    staged_path: &Path,
+    size_bytes: u64,
+    sha256: &str,
+) -> ApiResult<StoredInputArtifact> {
+    if size_bytes == 0 {
+        return Err(ApiError::BadRequest("artifact body must not be empty".into()));
+    }
+    if size_bytes > config.command_artifact_max_bytes() as u64 {
+        return Err(ApiError::PayloadTooLarge(format!(
+            "artifact exceeds max size of {} bytes",
+            config.command_artifact_max_bytes()
+        )));
+    }
+    crate::content_policy::ensure_not_locked(pool, ai_identity_id).await?;
+    // The size is already bounded by the streaming limit, so reading back for the
+    // content scan is bounded too (same scan as the inline upload path).
+    let body = tokio::fs::read(staged_path).await.map_err(|error| {
+        ApiError::Internal(anyhow::anyhow!("read staged artifact for scan: {error}"))
+    })?;
+    let rules = content_scan_rules(pool, ai_identity_id).await?;
+    crate::content_policy::enforce_content_policy(
+        pool,
+        ai_identity_id,
+        None,
+        &rules,
+        "file.push",
+        &serde_json::json!({}),
+        Some(&body),
+    )
+    .await?;
+    drop(body);
+
+    let storage_path = config
+        .command_artifacts_dir
+        .join(ai_identity_id.to_string())
+        .join(format!("{artifact_id}.bin"));
+    tokio::fs::rename(staged_path, &storage_path)
+        .await
+        .map_err(|error| {
+            ApiError::Internal(anyhow::anyhow!(
+                "failed to finalize artifact {}: {error}",
+                storage_path.display()
+            ))
+        })?;
+
+    let expires_at = artifact_expires_at(config);
+    let inserted = sqlx::query(
+        "INSERT INTO command_artifacts
+         (id, command_id, ai_identity_id, direction, storage_path, sha256, size_bytes, original_name, expires_at)
+         VALUES ($1, NULL, $2, 'input', $3, $4, $5, $6, $7)",
+    )
+    .bind(artifact_id)
+    .bind(ai_identity_id)
+    .bind(storage_path.to_string_lossy().to_string())
+    .bind(sha256)
+    .bind(size_bytes as i64)
+    .bind(original_name)
+    .bind(expires_at)
+    .execute(pool)
+    .await;
+    if let Err(error) = inserted {
+        let _ = tokio::fs::remove_file(&storage_path).await;
+        return Err(error.into());
+    }
+
+    append_audit(
+        pool,
+        &ai_identity_id.to_string(),
+        "artifact.upload",
+        &artifact_id.to_string(),
+        "",
+        &serde_json::json!({
+            "direction": "input",
+            "size_bytes": size_bytes,
+            "sha256": sha256,
+            "via": "url",
+        }),
+    )
+    .await?;
+
+    Ok(StoredInputArtifact {
+        artifact_id,
+        sha256: sha256.to_string(),
+        size_bytes: size_bytes as i64,
+        original_name: original_name.to_string(),
+    })
+}
+
+/// Attach an uploaded input artifact to a freshly enqueued command.
+///
+/// Must run in the same transaction as the `command_queue` insert: on any error the
+/// caller rolls back, so a failed link never leaves an orphan command behind. The
+/// claim is a single conditional `UPDATE`, which makes it race-free against a
+/// concurrent enqueue reusing the same artifact.
+pub async fn link_input_artifact_to_command(
+    conn: &mut sqlx::PgConnection,
     ai_identity_id: Uuid,
     command_id: Uuid,
     artifact_id: Uuid,
     expected_sha256: &str,
 ) -> ApiResult<()> {
-    let row: Option<CommandArtifactRow> = sqlx::query_as(
-        "SELECT id, storage_path, sha256
-         FROM command_artifacts
-         WHERE id = $1 AND ai_identity_id = $2 AND direction = 'input' AND command_id IS NULL",
-    )
-    .bind(artifact_id)
-    .bind(ai_identity_id)
-    .fetch_optional(pool)
-    .await?;
-
-    let Some(row) = row else {
-        return Err(ApiError::BadRequest("artifact not found or already linked".into()));
-    };
-
-    if !expected_sha256.is_empty() && !constant_time_eq_hex(&row.sha256, expected_sha256) {
-        return Err(ApiError::BadRequest("artifact sha256 mismatch".into()));
-    }
-
-    let updated = sqlx::query(
+    let linked_sha256: Option<String> = sqlx::query_scalar(
         "UPDATE command_artifacts SET command_id = $1
-         WHERE id = $2 AND command_id IS NULL",
+         WHERE id = $2 AND ai_identity_id = $3 AND direction = 'input'
+           AND command_id IS NULL AND expires_at > now()
+         RETURNING sha256",
     )
     .bind(command_id)
     .bind(artifact_id)
-    .execute(pool)
+    .bind(ai_identity_id)
+    .fetch_optional(&mut *conn)
     .await?;
 
-    if updated.rows_affected() == 0 {
-        return Err(ApiError::Conflict("artifact already linked".into()));
+    let Some(sha256) = linked_sha256 else {
+        return Err(ApiError::BadRequest("artifact not found or already linked".into()));
+    };
+
+    if !expected_sha256.is_empty() && !constant_time_eq_hex(&sha256, expected_sha256) {
+        return Err(ApiError::BadRequest("artifact sha256 mismatch".into()));
     }
 
     Ok(())
@@ -432,7 +554,37 @@ pub async fn cleanup_expired_artifacts(pool: &PgPool) -> ApiResult<u64> {
     Ok(removed)
 }
 
-pub fn spawn_artifact_cleanup_loop(pool: PgPool) {
+/// Remove `*.part` files left behind by interrupted URL uploads (e.g. process restart).
+pub async fn cleanup_stale_staged_uploads(artifacts_dir: &Path, older_than: Duration) -> u64 {
+    let mut removed = 0u64;
+    let Ok(mut identities) = tokio::fs::read_dir(artifacts_dir).await else {
+        return 0;
+    };
+    while let Ok(Some(identity_dir)) = identities.next_entry().await {
+        let Ok(mut files) = tokio::fs::read_dir(identity_dir.path()).await else {
+            continue;
+        };
+        while let Ok(Some(entry)) = files.next_entry().await {
+            let path = entry.path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("part") {
+                continue;
+            }
+            let stale = entry
+                .metadata()
+                .await
+                .ok()
+                .and_then(|meta| meta.modified().ok())
+                .and_then(|modified| modified.elapsed().ok())
+                .is_some_and(|age| age >= older_than);
+            if stale && tokio::fs::remove_file(&path).await.is_ok() {
+                removed += 1;
+            }
+        }
+    }
+    removed
+}
+
+pub fn spawn_artifact_cleanup_loop(pool: PgPool, artifacts_dir: std::path::PathBuf) {
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(Duration::from_secs(3600));
         loop {
@@ -440,6 +592,10 @@ pub fn spawn_artifact_cleanup_loop(pool: PgPool) {
             if let Err(error) = cleanup_expired_artifacts(&pool).await {
                 tracing::warn!(error = %error, "command artifact cleanup failed");
             }
+            if let Err(error) = crate::transfers::cleanup_expired_transfer_tokens(&pool).await {
+                tracing::warn!(error = %error, "transfer token cleanup failed");
+            }
+            cleanup_stale_staged_uploads(&artifacts_dir, Duration::from_secs(3600)).await;
         }
     });
 }

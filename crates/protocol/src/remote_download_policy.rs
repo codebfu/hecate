@@ -84,7 +84,9 @@ fn is_blocked_ipv6(ip: Ipv6Addr) -> bool {
         || ip.is_unique_local()
         || ip.is_unicast_link_local()
         || ip.is_multicast()
-        || ip.segments()[0] & 0xff00 == 0xfe80
+        // Deprecated site-local fec0::/10 (RFC 3879) is still routed as private by
+        // some stacks; fe80::/10 is already covered by `is_unicast_link_local`.
+        || ip.segments()[0] & 0xffc0 == 0xfec0
         || (ip.segments()[0] == 0x64 && ip.segments()[1] == 0xff9b)
         // IPv6 documentation (RFC 3849).
         || (ip.segments()[0] == 0x2001 && ip.segments()[1] == 0xdb8)
@@ -145,5 +147,15 @@ mod tests {
         assert!(is_blocked_ip("2001:db8::1".parse().unwrap()));
         assert!(is_blocked_ip("2001::1".parse().unwrap()));
         assert!(is_blocked_ip("2002:7f00:1::1".parse().unwrap()));
+    }
+
+    #[test]
+    fn rejects_link_local_and_site_local_ipv6() {
+        for blocked in ["fe80::1", "febf::1", "fec0::1", "feff::1"] {
+            assert!(is_blocked_ip(blocked.parse().unwrap()), "{blocked} must be blocked");
+        }
+        for allowed in ["2606:4700::1111", "2a00:1450:4007::64"] {
+            assert!(!is_blocked_ip(allowed.parse().unwrap()), "{allowed} must be allowed");
+        }
     }
 }
