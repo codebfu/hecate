@@ -45,6 +45,21 @@ describe("ApiClient", () => {
     vi.unstubAllGlobals();
   });
 
+  it("lists and revokes webauthn credentials", async () => {
+    const fetchImpl = vi.fn(async () => Response.json([]));
+    const client = new ApiClient({ fetchImpl, getCsrfToken: () => "tok" });
+    await client.listWebauthnCredentials();
+    await client.revokeWebauthnCredential("abc");
+
+    const [listUrl, listInit] = fetchImpl.mock.calls[0]! as [string, RequestInit];
+    expect(listUrl).toBe("/api/v1/auth/webauthn/credentials");
+    expect(listInit.method).toBe("GET");
+    const [delUrl, delInit] = fetchImpl.mock.calls[1]! as [string, RequestInit];
+    expect(delUrl).toBe("/api/v1/auth/webauthn/credentials/abc");
+    expect(delInit.method).toBe("DELETE");
+    expect((delInit.headers as Record<string, string>)["X-CSRF-Token"]).toBe("tok");
+  });
+
   it("requests machine agent update", async () => {
     const fetchImpl = vi.fn(async () =>
       Response.json({

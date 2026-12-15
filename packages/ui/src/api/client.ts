@@ -624,6 +624,13 @@ export interface CommandQueueItem {
   finished_at?: string | null;
 }
 
+export interface WebauthnCredential {
+  id: string;
+  name: string;
+  created_at: string;
+  last_used_at?: string | null;
+}
+
 const DEFAULT_BASE = "/api/v1";
 
 /** webauthn-rs wraps options in `{ publicKey }`; @simplewebauthn/browser expects the inner object. */
@@ -696,6 +703,14 @@ export class ApiClient {
     name?: string,
   ): Promise<void> {
     await this.request("POST", "/auth/webauthn/register/verify", { credential, name });
+  }
+
+  async listWebauthnCredentials(): Promise<WebauthnCredential[]> {
+    return this.request<WebauthnCredential[]>("GET", "/auth/webauthn/credentials");
+  }
+
+  async revokeWebauthnCredential(id: string): Promise<void> {
+    await this.request("DELETE", `/auth/webauthn/credentials/${encodeURIComponent(id)}`);
   }
 
   async webauthnAuthenticateOptions(): Promise<Record<string, unknown>> {
