@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.5.0 — 2026-12-16
+
+Passkey management from the operator profile.
+
+### Added
+
+- Profile & Security page lists the operator's passkeys (FIDO2 / WebAuthn) with name, creation date and last use, and lets the operator add or remove them.
+- `GET /api/v1/auth/webauthn/credentials` and `DELETE /api/v1/auth/webauthn/credentials/{id}`. Removal revokes the credential (`revoked_at`); the last active passkey cannot be removed (checked under a row lock).
+- Audit events `auth.webauthn.register` and `auth.webauthn.revoke`.
+
+### Security
+
+- After onboarding, registering a passkey now requires a session upgraded by passkey authentication (`auth_stage = full`). A password-only session could previously enrol its own passkey, so a stolen password was enough to bypass the second factor.
+
+### Fixed
+
+- Passkey names longer than 128 characters return HTTP 400 instead of a database error.
+
 ## 1.4.0 — 2026-12-14
 
 Context-efficient MCP for LLM clients (MCP server 1.2.0).

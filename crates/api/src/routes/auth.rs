@@ -1,9 +1,9 @@
 //! Copyright (C) 2026 Gaultier HUBERT
 //! SPDX-License-Identifier: GPL-3.0-or-later
 
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::HeaderMap;
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use axum_extra::extract::cookie::CookieJar;
 use serde::{Deserialize, Serialize};
@@ -65,6 +65,14 @@ struct WebauthnRegisterFinishBody {
     name: Option<String>,
 }
 
+#[derive(Serialize, sqlx::FromRow)]
+struct WebauthnCredentialSummary {
+    id: Uuid,
+    name: String,
+    created_at: chrono::DateTime<chrono::Utc>,
+    last_used_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
 #[derive(Deserialize)]
 struct WebauthnAuthenticateFinishBody {
     credential: PublicKeyCredential,
@@ -93,6 +101,14 @@ pub fn router() -> Router<AppState> {
         .route(
             "/api/v1/auth/webauthn/register/verify",
             post(webauthn_register_verify),
+        )
+        .route(
+            "/api/v1/auth/webauthn/credentials",
+            get(webauthn_list_credentials),
+        )
+        .route(
+            "/api/v1/auth/webauthn/credentials/{id}",
+            delete(webauthn_revoke_credential),
         )
         .route(
             "/api/v1/auth/webauthn/authenticate/options",
@@ -353,6 +369,7 @@ async fn webauthn_register_options(
     jar: CookieJar,
 ) -> ApiResult<(CookieJar, Json<serde_json::Value>)> {
     let operator = session::require_session(&state, &jar).await?;
+    require_passkey_management_stage(&operator)?;
 
     let exclude: Vec<CredentialID> = sqlx::query_scalar::<_, Vec<u8>>(
         "SELECT credential_id FROM operator_webauthn_credentials
@@ -396,6 +413,7 @@ async fn webauthn_register_verify(
 ) -> ApiResult<(CookieJar, Json<serde_json::Value>)> {
     let operator = session::require_session(&state, &jar).await?;
     require_csrf(&state, operator.session_id, &headers).await?;
+    require_passkey_management_stage(&operator)?;
 
     let registration = state
         .webauthn_challenges
@@ -413,18 +431,114 @@ async fn webauthn_register_verify(
     let name = body
         .name
         .filter(|n| !n.trim().is_empty())
+        .map(|n| n.trim().to_string())
         .unwrap_or_else(|| "Primary passkey".to_string());
+    if name.chars().count() > 128 {
+        return Err(ApiError::BadRequest("passkey name must be at most 128 characters".into()));
+    }
 
+    let credential_row_id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO operator_webauthn_credentials (id, operator_id, name, credential_id, public_key)
          VALUES ($1, $2, $3, $4, $5)",
     )
-    .bind(Uuid::new_v4())
+    .bind(credential_row_id)
     .bind(operator.operator_id)
-    .bind(name)
+    .bind(&name)
     .bind(credential_id)
     .bind(public_key)
     .execute(&state.pool)
+    .await?;
+
+    append_audit(
+        &state.pool,
+        &operator.login,
+        "auth.webauthn.register",
+        &credential_row_id.to_string(),
+        "",
+        &serde_json::json!({ "name": name }),
+    )
+    .await?;
+
+    Ok((jar, Json(serde_json::json!({ "ok": true }))))
+}
+
+/// Once onboarding is done, a password-only session (`auth_stage = password`)
+/// must not be able to add passkeys: that would let a stolen password bypass
+/// the second factor. During onboarding the session is necessarily password-only.
+fn require_passkey_management_stage(operator: &OperatorSession) -> ApiResult<()> {
+    if operator.onboarding_complete && operator.auth_stage != "full" {
+        return Err(ApiError::Forbidden);
+    }
+    Ok(())
+}
+
+async fn webauthn_list_credentials(
+    State(state): State<AppState>,
+    jar: CookieJar,
+) -> ApiResult<Json<Vec<WebauthnCredentialSummary>>> {
+    let operator = session::require_session(&state, &jar).await?;
+    require_passkey_management_stage(&operator)?;
+    let rows = sqlx::query_as::<_, WebauthnCredentialSummary>(
+        "SELECT id, name, created_at, last_used_at FROM operator_webauthn_credentials
+         WHERE operator_id = $1 AND revoked_at IS NULL
+         ORDER BY created_at",
+    )
+    .bind(operator.operator_id)
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(Json(rows))
+}
+
+async fn webauthn_revoke_credential(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> ApiResult<(CookieJar, Json<serde_json::Value>)> {
+    let operator = session::require_session(&state, &jar).await?;
+    require_csrf(&state, operator.session_id, &headers).await?;
+    if !operator.onboarding_complete || operator.auth_stage != "full" {
+        return Err(ApiError::Forbidden);
+    }
+
+    let mut tx = state.pool.begin().await?;
+    // Lock the operator's active credentials so two concurrent revocations
+    // cannot both pass the "keep at least one" check.
+    let active: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, name FROM operator_webauthn_credentials
+         WHERE operator_id = $1 AND revoked_at IS NULL
+         FOR UPDATE",
+    )
+    .bind(operator.operator_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let Some((_, name)) = active.iter().find(|(cid, _)| *cid == id).cloned() else {
+        return Err(ApiError::NotFound);
+    };
+    if active.len() <= 1 {
+        return Err(ApiError::Conflict(
+            "cannot remove your last passkey; register another one first".into(),
+        ));
+    }
+    sqlx::query(
+        "UPDATE operator_webauthn_credentials SET revoked_at = now()
+         WHERE id = $1 AND operator_id = $2",
+    )
+    .bind(id)
+    .bind(operator.operator_id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    append_audit(
+        &state.pool,
+        &operator.login,
+        "auth.webauthn.revoke",
+        &id.to_string(),
+        "",
+        &serde_json::json!({ "name": name }),
+    )
     .await?;
 
     Ok((jar, Json(serde_json::json!({ "ok": true }))))
